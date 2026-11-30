@@ -1,0 +1,9 @@
+etcher-rs
+Copyright 2026 the etcher-rs authors
+
+This project is a Rust reimplementation of balenaEtcher
+(https://github.com/balena-io/etcher), Copyright balena.io, licensed under
+the Apache License, Version 2.0. It ports logic and user-facing messages from
+balenaEtcher (drive/image compatibility checks, supported formats, and the
+sidecar WebSocket protocol) and is not affiliated with or endorsed by balena.
+"balenaEtcher" and "Etcher" are trademarks of balena.io.

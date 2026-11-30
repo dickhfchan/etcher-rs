@@ -1,0 +1,20 @@
+[package]
+name = "etcher-helper"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+ctrlc = { version = "3.5.3", features = ["termination"] }
+etcher-core = { version = "0.1.0", path = "../etcher-core" }
+etcher-drives = { version = "0.1.0", path = "../etcher-drives" }
+libc = "0.2.191"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+tungstenite = "0.30.0"
+
+[dev-dependencies]
+etcher-client = { path = "../etcher-client" }
+tempfile = "3.27.0"
+xz2 = "0.1.7"
+zstd = "0.14.5"

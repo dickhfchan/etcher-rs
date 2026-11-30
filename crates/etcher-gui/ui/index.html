@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>etcher-rs</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main id="steps">
+    <!-- 1. Image -->
+    <section class="step" id="step-image">
+      <div class="icon">
+        <svg viewBox="0 0 48 48" aria-hidden="true"><rect x="8" y="6" width="32" height="36" rx="4"/><path d="M16 16h16M16 23h16M16 30h10"/></svg>
+      </div>
+      <h2>Image</h2>
+      <div class="body" id="image-body"></div>
+    </section>
+
+    <div class="link" aria-hidden="true"></div>
+
+    <!-- 2. Target -->
+    <section class="step" id="step-target">
+      <div class="icon">
+        <svg viewBox="0 0 48 48" aria-hidden="true"><path d="M12 6h18l8 8v28H12z"/><path d="M18 12v6M23 12v6M28 12v6"/></svg>
+      </div>
+      <h2>Target</h2>
+      <div class="body" id="target-body"></div>
+    </section>
+
+    <div class="link" aria-hidden="true"></div>
+
+    <!-- 3. Flash -->
+    <section class="step" id="step-flash">
+      <div class="icon">
+        <svg viewBox="0 0 48 48" aria-hidden="true"><path d="M27 4 11 27h12l-3 17 17-24H25z"/></svg>
+      </div>
+      <h2>Flash</h2>
+      <div class="body" id="flash-body"></div>
+    </section>
+  </main>
+
+  <p id="drop-hint">Tip: drop an image file anywhere in this window.</p>
+
+  <!-- Drive selector -->
+  <dialog id="drive-dialog">
+    <header>
+      <h3>Select target drives</h3>
+      <label class="toggle"><input type="checkbox" id="show-hidden"> Show system &amp; virtual drives</label>
+    </header>
+    <div id="drive-list" role="listbox" aria-multiselectable="true"></div>
+    <div id="drive-confirm" hidden></div>
+    <footer>
+      <span id="drive-count"></span>
+      <button class="secondary" id="drive-cancel">Cancel</button>
+      <button id="drive-ok">Select</button>
+    </footer>
+  </dialog>
+
+  <!-- Close while flashing -->
+  <dialog id="quit-dialog">
+    <h3>Flashing in progress</h3>
+    <p>Quitting now cancels the flash and leaves the drive unusable until you flash it again.</p>
+    <footer>
+      <button class="secondary" id="quit-no">Keep flashing</button>
+      <button class="danger" id="quit-yes">Cancel and quit</button>
+    </footer>
+  </dialog>
+
+  <div id="toast" role="alert" hidden></div>
+
+  <script src="app.js"></script>
+</body>
+</html>
