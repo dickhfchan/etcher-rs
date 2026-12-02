@@ -82,7 +82,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // 2. Privileged helper: write (port 3435).
     let write_port = 3435;
     let token = etcher_client::random_token();
-    etcher_client::spawn(
+    let mut spawned = etcher_client::spawn(
         &helper,
         &SpawnOptions {
             port: write_port,
@@ -93,11 +93,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     )?;
     let opts = ConnectOptions {
         token: Some(token),
-        attempts: 60,
-        retry_delay: Duration::from_millis(500),
+        retry_delay: Duration::from_millis(250),
         ..Default::default()
     };
-    let mut writer = Client::connect("127.0.0.1", write_port, &opts)?;
+    println!("waiting for the administrator password dialog...");
+    let mut writer = Client::connect_spawned(
+        "127.0.0.1",
+        write_port,
+        &opts,
+        &mut spawned,
+        Duration::from_secs(300),
+    )?;
     writer.send("write", write_options(&image, source_type, &picked))?;
     loop {
         let Some(m) = writer.recv(Duration::from_secs(1))? else {

@@ -1,8 +1,8 @@
 //! Start the helper with administrator rights.
 //!
-//! * macOS: `osascript … with administrator privileges` shows the standard
-//!   password dialog. Etcher instead uses `sudo --askpass` with an AppleScript
-//!   askpass; the result is the same root process.
+//! * macOS: `sudo -A` with an AppleScript password dialog as the askpass
+//!   program, like Etcher. The helper stays a child of this process, so it
+//!   keeps our access to privacy-protected folders (see `platform_spawn`).
 //! * Linux: `pkexec`, like Etcher (polkit shows the prompt).
 //! * Already root: spawn directly.
 
@@ -42,33 +42,42 @@ pub fn spawn_elevated(exe: &Path, env: &[(String, String)]) -> Result<Spawned> {
     platform_spawn(exe, env)
 }
 
+/// Password dialog for `sudo -A` (same approach as Etcher's
+/// `sudo-askpass.osascript-*.js`). Cancel makes osascript exit non-zero,
+/// which sudo reports as "no password was provided".
+#[cfg(target_os = "macos")]
+const ASKPASS: &str = r#"#!/bin/sh
+exec /usr/bin/osascript \
+  -e 'set msg to "etcher-rs needs administrator access to write to your drive." & return & return & "Enter your password:"' \
+  -e 'text returned of (display dialog msg default answer "" with hidden answer with title "etcher-rs" with icon caution buttons {"Cancel", "OK"} default button "OK")'
+"#;
+
+/// macOS: run the helper under `sudo -A` as a *child of this process*.
+///
+/// `osascript … with administrator privileges` would also work, but the
+/// helper then isn't attributed to our app by macOS privacy controls (TCC),
+/// so it can't read images in ~/Downloads, ~/Desktop or ~/Documents
+/// ("Operation not permitted") even as root. Under sudo it inherits our
+/// app's access, as Etcher's helper does.
 #[cfg(target_os = "macos")]
 fn platform_spawn(exe: &Path, env: &[(String, String)]) -> Result<Spawned> {
-    let shell = format!(
-        "{} >/dev/null 2>&1 &",
-        env_command(exe, env)
-            .iter()
-            .map(|a| shell_quote(a))
-            .collect::<Vec<_>>()
-            .join(" ")
-    );
-    let applescript = format!(
-        "do shell script \"{}\" with prompt \"etcher-rs needs administrator access to write to your drive.\" with administrator privileges",
-        shell.replace('\\', "\\\\").replace('"', "\\\"")
-    );
-    let out = Command::new("/usr/bin/osascript")
-        .arg("-e")
-        .arg(applescript)
-        .output()
+    use std::os::unix::fs::PermissionsExt;
+    let askpass = std::env::temp_dir().join(format!("etcher-rs-askpass-{}.sh", std::process::id()));
+    std::fs::write(&askpass, ASKPASS).map_err(Error::Spawn)?;
+    std::fs::set_permissions(&askpass, std::fs::Permissions::from_mode(0o700))
         .map_err(Error::Spawn)?;
-    if out.status.success() {
-        return Ok(Spawned { child: None }); // the helper is detached and owned by root
-    }
-    let stderr = String::from_utf8_lossy(&out.stderr);
-    if stderr.contains("-128") {
-        return Err(Error::ElevationCancelled);
-    }
-    Err(Error::Elevation(stderr.trim().to_string()))
+    let child = Command::new("/usr/bin/sudo")
+        .arg("-A") // use SUDO_ASKPASS, never a terminal prompt
+        .arg("--")
+        .args(env_command(exe, env))
+        .env("SUDO_ASKPASS", &askpass)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .spawn()
+        .map_err(Error::Spawn)?;
+    // `sudo` waits for the password and then runs the helper; callers use
+    // `Client::connect_spawned`, which notices if sudo exits (cancel / wrong password).
+    Ok(Spawned { child: Some(child) })
 }
 
 #[cfg(target_os = "linux")]

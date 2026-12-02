@@ -24,7 +24,7 @@ const HEARTBEAT_INTERVAL: Duration = Duration::from_secs(1);
 pub enum Error {
     #[error("couldn't start the helper: {0}")]
     Spawn(#[source] io::Error),
-    #[error("the user cancelled the authentication prompt")]
+    #[error("authorization was cancelled or the password was wrong")]
     ElevationCancelled,
     #[error("elevation failed: {0}")]
     Elevation(String),
@@ -206,6 +206,47 @@ impl Client {
             addr,
             message: last_err,
         })
+    }
+
+    /// Connect to a helper started with [`spawn`]. Keeps retrying while the
+    /// helper starts (and, for privileged spawns, while the user types their
+    /// password), but fails as soon as the launcher (`sudo` / `pkexec` / the
+    /// helper itself) exits, or after `timeout`.
+    pub fn connect_spawned(
+        address: &str,
+        port: u16,
+        opts: &ConnectOptions,
+        spawned: &mut Spawned,
+        timeout: Duration,
+    ) -> Result<Client> {
+        let deadline = Instant::now() + timeout;
+        let once = ConnectOptions {
+            attempts: 1,
+            ..opts.clone()
+        };
+        loop {
+            match Client::connect(address, port, &once) {
+                Ok(c) => return Ok(c),
+                Err(Error::Connect { .. }) => {}
+                Err(e) => return Err(e),
+            }
+            if let Some(Ok(Some(status))) = spawned.child.as_mut().map(Child::try_wait) {
+                return Err(match status.code() {
+                    // sudo: 1 = no/wrong password; pkexec: 126 = dismissed, 127 = not authorized
+                    Some(1 | 126 | 127) if !status.success() => Error::ElevationCancelled,
+                    _ => Error::Elevation(format!(
+                        "the helper exited ({status}) before accepting a connection"
+                    )),
+                });
+            }
+            if Instant::now() >= deadline {
+                return Err(Error::Connect {
+                    addr: format!("{address}:{port}"),
+                    message: format!("no connection within {}s", timeout.as_secs()),
+                });
+            }
+            thread::sleep(opts.retry_delay);
+        }
     }
 
     pub fn send(&mut self, kind: &str, payload: Value) -> Result<()> {

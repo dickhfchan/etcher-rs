@@ -284,21 +284,27 @@ fn run_flash(
         privileged,
         ..Default::default()
     };
-    match etcher_client::spawn(helper, &opts) {
-        Ok(_) => {}
+    let mut spawned = etcher_client::spawn(helper, &opts).map_err(|e| e.to_string())?;
+    let connect = ConnectOptions {
+        token: Some(token),
+        retry_delay: Duration::from_millis(250),
+        ..Default::default()
+    };
+    // Generous timeout: the user may take a while to type their password.
+    let mut client = match Client::connect_spawned(
+        "127.0.0.1",
+        port,
+        &connect,
+        &mut spawned,
+        Duration::from_secs(300),
+    ) {
+        Ok(c) => c,
         Err(etcher_client::Error::ElevationCancelled) => {
             let _ = app.emit("flash-ended", "auth-cancelled");
             return Ok(());
         }
         Err(e) => return Err(e.to_string()),
-    }
-    let connect = ConnectOptions {
-        token: Some(token),
-        attempts: 60,
-        retry_delay: Duration::from_millis(250),
-        ..Default::default()
     };
-    let mut client = Client::connect("127.0.0.1", port, &connect).map_err(|e| e.to_string())?;
 
     let (path, source_type) = match &image.location {
         Location::File(p) => (p.display().to_string(), "File"),
