@@ -13,7 +13,7 @@
 //! writer is done with them, so memory use is capped and the slowest drive
 //! sets the pace. A target that fails drops out without stopping the others.
 
-use std::io::{self, Write};
+use std::io::{self, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -422,7 +422,6 @@ fn write_target(
     drop(rx); // release any queued chunk references early
     out.flush().map_err(io_ctx("flushing target"))?;
     device::sync(&out, kind).map_err(io_ctx("syncing target"))?;
-    drop(out);
     let write_time = started.elapsed();
     debug_assert_eq!(len, written);
 
@@ -438,7 +437,19 @@ fn write_target(
     let _ = ev.send(Event::Phase(idx, TargetPhase::Verifying));
     let started = Instant::now();
     let mut buf = AlignedBuf::new(chunk_len);
-    let verification = match checksum_target(target, kind, len, sector, &mut buf, control, |n| {
+    // Devices: verify through the same handle (see `device::open_for_write`).
+    // Files: reopen for reading.
+    let mut readback = match kind {
+        TargetKind::Device => out,
+        TargetKind::File => {
+            drop(out);
+            std::fs::File::open(target).map_err(io_ctx(format!(
+                "opening {} for verification",
+                target.display()
+            )))?
+        }
+    };
+    let verification = match checksum_target(&mut readback, len, sector, &mut buf, control, |n| {
         let _ = ev.send(Event::Bytes(idx, n));
     })? {
         Some(actual) if actual == checksum => Verification::Verified,
@@ -455,18 +466,15 @@ fn write_target(
 
 /// Hash the first `len` bytes of the target. `None` if verification was skipped.
 fn checksum_target(
-    target: &Path,
-    kind: TargetKind,
+    file: &mut std::fs::File,
     len: u64,
     sector: usize,
     buf: &mut AlignedBuf,
     control: &Control,
     mut on_bytes: impl FnMut(u64),
 ) -> Result<Option<u64>> {
-    let mut file = device::open_for_verify(target, kind).map_err(io_ctx(format!(
-        "opening {} for verification",
-        target.display()
-    )))?;
+    file.seek(SeekFrom::Start(0))
+        .map_err(io_ctx("seeking to the start of the target"))?;
     let mut hasher = Xxh3::new();
     let mut done: u64 = 0;
     while done < len {
@@ -481,7 +489,7 @@ fn checksum_target(
         let want = (remaining.min(buf.len() as u64) as usize)
             .next_multiple_of(sector)
             .min(buf.len());
-        let n = read_up_to(&mut file, &mut buf[..want]).map_err(io_ctx("reading back target"))?;
+        let n = read_up_to(file, &mut buf[..want]).map_err(io_ctx("reading back target"))?;
         if n == 0 {
             return Err(Error::VerifyShortRead {
                 read: done,

@@ -416,3 +416,28 @@ fn final_state_stays_on_the_last_phase() {
         json!("image.img.xz")
     );
 }
+
+#[test]
+fn failed_flash_does_not_report_100_percent() {
+    let dir = tempfile::tempdir().unwrap();
+    let data = test_image(4 << 20);
+    let img = write_xz(dir.path(), &data);
+    // The only destination can't be written (its directory doesn't exist).
+    let bad = dir.path().join("missing-dir").join("out.img");
+    let mut helper = Helper::start(10_000, None);
+    let mut c = helper.connect();
+    c.send(
+        "write",
+        write_options(img.to_str().unwrap(), "File", &[dest(&bad)]),
+    )
+    .unwrap();
+    let msgs = collect(&mut c, Duration::from_secs(30));
+    assert_eq!(
+        of_kind(&msgs, "done")[0].payload["results"]["devices"]["failed"],
+        json!(1)
+    );
+    for m in of_kind(&msgs, "state") {
+        assert_ne!(m.payload["percentage"], json!(100.0), "{}", m.payload);
+    }
+    assert_eq!(helper.wait(Duration::from_secs(5)).code(), Some(1));
+}

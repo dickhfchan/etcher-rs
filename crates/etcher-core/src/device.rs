@@ -38,8 +38,14 @@ pub fn target_kind(path: &Path) -> io::Result<TargetKind> {
     }
 }
 
-/// Open a target for writing. Devices are opened without truncation and with
-/// the page cache bypassed; files are created/truncated.
+/// Open a target for writing. Devices are opened read-write, without
+/// truncation and with the page cache bypassed; files are created/truncated
+/// write-only (a read end would also keep FIFOs from ever reporting EPIPE).
+///
+/// For devices the same handle is used for verification: closing a raw disk after
+/// writing a new partition table makes macOS re-probe it (and auto-mount its
+/// partitions), which can invalidate a freshly reopened handle mid-verify.
+/// etcher-sdk keeps one handle open for the same reason.
 pub fn open_for_write(path: &Path, kind: TargetKind) -> io::Result<File> {
     match kind {
         TargetKind::File => OpenOptions::new()
@@ -60,23 +66,6 @@ pub fn open_for_write(path: &Path, kind: TargetKind) -> io::Result<File> {
             Ok(file)
         }
     }
-}
-
-/// Open a target for reading back during verification, bypassing caches so
-/// we see what actually landed on the media.
-pub fn open_for_verify(path: &Path, kind: TargetKind) -> io::Result<File> {
-    let mut opts = OpenOptions::new();
-    opts.read(true);
-    #[cfg(target_os = "linux")]
-    if kind == TargetKind::Device {
-        use std::os::unix::fs::OpenOptionsExt;
-        opts.custom_flags(libc::O_DIRECT);
-    }
-    let file = opts.open(path)?;
-    if kind == TargetKind::Device {
-        bypass_cache(&file)?;
-    }
-    Ok(file)
 }
 
 #[cfg(target_os = "macos")]

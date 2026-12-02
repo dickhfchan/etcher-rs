@@ -127,6 +127,8 @@ pub struct StateTracker {
     speed: f64,
     raw_sample: Option<(Instant, u64)>,
     raw_speed: f64,
+    /// Last position reported while targets were still running.
+    last_position: u64,
 }
 
 impl Default for StateTracker {
@@ -139,6 +141,7 @@ impl Default for StateTracker {
             speed: 0.0,
             raw_sample: None,
             raw_speed: 0.0,
+            last_position: 0,
         }
     }
 }
@@ -206,7 +209,13 @@ impl StateTracker {
         };
         // Report the slowest destination, like a progress bar for the batch.
         let position = if Self::all_finished(p) {
-            p.total.unwrap_or(p.read)
+            // 100% only if something actually completed; if every target
+            // failed, freeze where they stopped instead of claiming 100%.
+            if p.targets.iter().any(|t| t.phase == TargetPhase::Done) {
+                p.total.unwrap_or(p.read)
+            } else {
+                self.last_position
+            }
         } else {
             p.targets
                 .iter()
@@ -215,6 +224,7 @@ impl StateTracker {
                 .min()
                 .unwrap_or(0)
         };
+        self.last_position = position;
         let active = p
             .targets
             .iter()

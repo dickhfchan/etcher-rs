@@ -92,6 +92,8 @@ Safety additions (Etcher's sidecar runs as root behind an unauthenticated socket
 - **No web pages:** a browser `Origin` that isn't local (e.g. `https://evil.example`) is rejected. WebSockets aren't covered by CORS, so without this any website could drive the root helper.
 - **One client only.** With `ETCHER_RS_TOKEN` set, the client must also connect to `/<token>`; `etcher-client` generates a random one.
 - **Destinations are checked against its own drive list.** The client's `raw` path is never trusted. Drives that are read-only or hold the image are refused. Regular files are only accepted when the helper is *not* running as root.
+- **macOS root rights use `sudo -A`, not `osascript … with administrator privileges`.** A helper started through `osascript` isn't attributed to the app by macOS privacy controls (TCC), so even as root it gets "Operation not permitted" reading images in `~/Downloads`, `~/Desktop` or `~/Documents`.
+- **On drives, verification reads through the same handle that wrote**, as etcher-sdk does. Closing a raw disk after writing a new partition table makes macOS re-scan it, which can invalidate a freshly reopened handle.
 - **`skip` doesn't cut writes short:** it ends verification cleanly instead of killing the process.
 
 Not supported yet: `autoBlockmapping`, `decompressFirst` (it logs this and streams), and Raspberry Pi USB boot devices in `scan`.
@@ -149,7 +151,7 @@ DEV=$(hdiutil attach -nomount ram://131072 | awk '{print $1}')   # 64 MB, owned 
 
 1. ✅ CLI MVP (single target, verify, safety checks)
 2. ✅ Several targets at once, HTTP(S) sources
-3. ✅ `etcher-helper` (protocol-compatible with Etcher's sidecar) and `etcher-client`, with root rights via `osascript` / `pkexec`
+3. ✅ `etcher-helper` (protocol-compatible with Etcher's sidecar) and `etcher-client`, with root rights via `sudo -A` + a password dialog (macOS) / `pkexec` (Linux)
 4. ✅ Tauri v2 GUI
 5. ✅ Packaging (macOS `.app`/`.dmg`; Linux `.deb`/`.rpm`/AppImage via CI)
 6. Windows (`\\.\PhysicalDriveN`, lock and dismount volumes), dmg, skipping empty ext space, Raspberry Pi USB boot
