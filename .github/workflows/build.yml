@@ -80,7 +80,9 @@ jobs:
           body: |
             Linux installers for x86_64, built on Ubuntu 22.04.
 
-            **Pick one:**
+            **Quickest:** `curl -fsSL https://raw.githubusercontent.com/dickhfchan/etcher-rs/main/scripts/install.sh | sh` picks the right package for your distro and verifies its checksum.
+
+            **Or pick one yourself:**
             - **Ubuntu / Debian / Mint / Pop!_OS:** download the `.deb`, then `sudo apt install ./etcher-rs_*.deb`
             - **Fedora / openSUSE:** download the `.rpm`, then `sudo dnf install ./etcher-rs-*.rpm`
             - **Any distro:** download the `.AppImage`, then `chmod +x etcher-rs_*.AppImage` and run it

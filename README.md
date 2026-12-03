@@ -6,6 +6,14 @@ A Rust rebuild of [balenaEtcher](https://github.com/balena-io/etcher): flash OS 
 
 **Download:** Linux installers (`.deb`, `.rpm`, `.AppImage`) are on the [Releases](https://github.com/dickhfchan/etcher-rs/releases) page.
 
+**Install on Linux (x86_64)** with one command. It picks the `.deb`, `.rpm` or `.AppImage` for your distro and checks it against the release's `SHA256SUMS`:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/dickhfchan/etcher-rs/main/scripts/install.sh | sh
+```
+
+Add `-s -- --appimage` to force the AppImage, `-s -- --version v0.1.0` for a specific release, or `-s -- --dry-run` to see what it would download.
+
 ## Layout
 
 | Crate | What it does | Etcher equivalent |
