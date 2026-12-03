@@ -48,3 +48,47 @@ jobs:
             target/*/release/bundle/rpm/*.rpm
             target/*/release/bundle/appimage/*.AppImage
           if-no-files-found: error
+
+  # On a v* tag: publish the Linux installers as a GitHub Release.
+  # Tags with a suffix (v0.2.0-beta.1) are marked as pre-releases, and so is
+  # everything before 1.0.0 while Linux support is new.
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: test-and-package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: etcher-rs-ubuntu-22.04
+          path: dist
+
+      - name: Collect installers and checksums
+        run: |
+          mkdir out
+          find dist -type f \( -name '*.deb' -o -name '*.rpm' -o -name '*.AppImage' \) -exec cp {} out/ \;
+          ls out | grep -q . || { echo "no installers found"; exit 1; }
+          (cd out && sha256sum * > SHA256SUMS)
+          cat out/SHA256SUMS
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: out/*
+          prerelease: ${{ contains(github.ref_name, '-') || startsWith(github.ref_name, 'v0.') }}
+          body: |
+            Linux installers for x86_64, built on Ubuntu 22.04.
+
+            **Pick one:**
+            - **Ubuntu / Debian / Mint / Pop!_OS:** download the `.deb`, then `sudo apt install ./etcher-rs_*.deb`
+            - **Fedora / openSUSE:** download the `.rpm`, then `sudo dnf install ./etcher-rs-*.rpm`
+            - **Any distro:** download the `.AppImage`, then `chmod +x etcher-rs_*.AppImage` and run it
+
+            Flashing asks for your password through polkit (`pkexec`), so a desktop with a polkit agent is needed (GNOME, KDE and most others have one).
+
+            If a flash fails with "the drive is in use by nautilus" (or another program), close any file manager windows showing the drive and try again; if it persists, run `nautilus -q`.
+
+            **This is an early pre-release.** Linux flashing has been tested end to end on one machine (Ubuntu, Intel, USB stick). Please report problems in Issues.
+
+            Verify a download with `sha256sum -c SHA256SUMS --ignore-missing`.

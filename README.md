@@ -2,7 +2,9 @@
 
 A Rust rebuild of [balenaEtcher](https://github.com/balena-io/etcher): flash OS images to SD cards and USB drives, safely.
 
-**Status: phase 4. The desktop app (Tauri), CLI and `etcher-helper` (a drop-in for Etcher's privileged Node sidecar) work on macOS. Linux code exists but hasn't been run yet. Windows is not supported yet.**
+**Status: phase 4. The desktop app (Tauri), CLI and `etcher-helper` (a drop-in for Etcher's privileged Node sidecar) work on macOS. On Linux, the CLI and the desktop app have flashed a USB stick end to end (Ubuntu, GNOME); wider testing is still needed. Windows is not supported yet.**
+
+**Download:** Linux installers (`.deb`, `.rpm`, `.AppImage`) are on the [Releases](https://github.com/dickhfchan/etcher-rs/releases) page.
 
 ## Layout
 
@@ -68,11 +70,11 @@ Output goes to `target/<triple>/release/bundle/`:
 | Platform | Bundles | Notes |
 |---|---|---|
 | macOS (built and tested) | `macos/etcher-rs.app` (15 MB), `dmg/etcher-rs_<ver>_<arch>.dmg` (7 MB) | `etcher-helper` sits next to the GUI in `Contents/MacOS/`. Ad-hoc signed |
-| Linux (configured, not built yet) | `.deb`, `.rpm`, `.AppImage` | The packages depend on polkit for `pkexec` |
+| Linux (built in CI on Ubuntu 22.04) | `.deb`, `.rpm`, `.AppImage` | The packages depend on polkit for `pkexec` |
 
 - `etcher-helper` is bundled as a Tauri sidecar (`bundle.externalBin`). Tauri needs that file to exist at build time, so the sidecar setting is kept in `crates/etcher-gui/tauri.bundle.conf.json`, which only `package.sh` uses. Plain `cargo build` doesn't need it.
 - **macOS signing:** the app is only ad-hoc signed. On another Mac, Gatekeeper will refuse to open a downloaded copy until it's right-clicked → Open, or until you run `xattr -dr com.apple.quarantine etcher-rs.app`. For real distribution, set `bundle.macOS.signingIdentity` to your Developer ID certificate and export `APPLE_ID`, `APPLE_PASSWORD` and `APPLE_TEAM_ID`; Tauri then signs with your identity and notarizes.
-- **CI:** `.github/workflows/build.yml` tests and packages on macOS (Apple Silicon and Intel) and Ubuntu 22.04, and uploads the installers as build artifacts. It has never run, because this repo has no remote yet. It's also the first place the Linux code will be compiled and tested.
+- **CI:** `.github/workflows/build.yml` tests and packages on macOS (Apple Silicon and Intel) and Ubuntu 22.04, and uploads the installers as build artifacts. Pushing a `v*` tag (e.g. `git tag v0.1.0 && git push origin v0.1.0`) also publishes the Linux installers and a `SHA256SUMS` file as a GitHub Release; versions below 1.0.0 and tags with a suffix are marked as pre-releases. Keep the tag in step with `version` in `Cargo.toml` and `crates/etcher-gui/tauri.conf.json`.
 
 ## etcher-helper
 
