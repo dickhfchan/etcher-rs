@@ -1,8 +1,11 @@
 //! Linux drive listing via `lsblk --json`.
 
 use std::ffi::CString;
-use std::fs::File;
+use std::fs::{self, File};
 use std::os::fd::AsRawFd;
+use std::path::Path;
+use std::thread;
+use std::time::Duration;
 
 use serde_json::Value;
 
@@ -143,11 +146,33 @@ pub fn unmount(drive: &Drive) -> Result<()> {
             path: path.into(),
             source: e.into(),
         })?;
+        unmount_one(path, &c)?;
+    }
+    Ok(())
+}
+
+/// How long to keep retrying while something holds the mount busy. File
+/// indexers and thumbnailers usually let go within a second or two.
+const BUSY_RETRIES: u32 = 10;
+const BUSY_DELAY: Duration = Duration::from_millis(300);
+
+fn unmount_one(path: &str, c: &CString) -> Result<()> {
+    for attempt in 0..=BUSY_RETRIES {
         // SAFETY: valid NUL-terminated path.
-        if unsafe { libc::umount2(c.as_ptr(), 0) } != 0 {
-            let err = std::io::Error::last_os_error();
-            if err.raw_os_error() != Some(libc::EINVAL) {
-                // EINVAL = not mounted any more
+        if unsafe { libc::umount2(c.as_ptr(), 0) } == 0 {
+            return Ok(());
+        }
+        let err = std::io::Error::last_os_error();
+        match err.raw_os_error() {
+            Some(libc::EINVAL) => return Ok(()), // not mounted any more
+            Some(libc::EBUSY) if attempt < BUSY_RETRIES => thread::sleep(BUSY_DELAY),
+            Some(libc::EBUSY) => {
+                return Err(Error::Unmount {
+                    path: path.into(),
+                    source: busy_error(path),
+                });
+            }
+            _ => {
                 return Err(Error::Unmount {
                     path: path.into(),
                     source: err,
@@ -155,7 +180,61 @@ pub fn unmount(drive: &Drive) -> Result<()> {
             }
         }
     }
-    Ok(())
+    unreachable!("the last attempt always returns")
+}
+
+/// An EBUSY error that says who is using the mount, so the user can close it
+/// (typically a file manager window showing the drive).
+fn busy_error(mount: &str) -> std::io::Error {
+    let holders = holders_of(Path::new(mount));
+    let who = if holders.is_empty() {
+        "another program".to_string()
+    } else {
+        holders
+            .iter()
+            .take(3)
+            .map(|(pid, name)| format!("{name} (pid {pid})"))
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    std::io::Error::new(
+        std::io::ErrorKind::ResourceBusy,
+        format!(
+            "the drive is in use by {who}. Close any windows or programs using it, \
+             such as a file manager showing the drive, and try again"
+        ),
+    )
+}
+
+/// Processes with a cwd, root, or open file under `mount`, like `fuser -m`
+/// (only complete when running as root).
+fn holders_of(mount: &Path) -> Vec<(u32, String)> {
+    let under = |p: &Path| p.starts_with(mount);
+    let mut out = Vec::new();
+    let Ok(procs) = fs::read_dir("/proc") else {
+        return out;
+    };
+    for entry in procs.flatten() {
+        let Some(pid) = entry.file_name().to_str().and_then(|s| s.parse::<u32>().ok()) else {
+            continue;
+        };
+        let dir = entry.path();
+        let mut holds = ["cwd", "root"]
+            .iter()
+            .any(|l| fs::read_link(dir.join(l)).is_ok_and(|p| under(&p)));
+        if !holds && let Ok(fds) = fs::read_dir(dir.join("fd")) {
+            holds = fds
+                .flatten()
+                .any(|fd| fs::read_link(fd.path()).is_ok_and(|p| under(&p)));
+        }
+        if holds {
+            let name = fs::read_to_string(dir.join("comm"))
+                .map(|s| s.trim().to_string())
+                .unwrap_or_else(|_| "unknown".into());
+            out.push((pid, name));
+        }
+    }
+    out
 }
 
 pub fn eject(drive: &Drive) -> Result<()> {
@@ -173,6 +252,20 @@ pub fn eject(drive: &Drive) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn finds_processes_holding_a_path() {
+        let dir = std::env::temp_dir().join(format!("etcher-holders-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let _open = File::create(dir.join("held")).unwrap();
+        let me = std::process::id();
+        assert!(holders_of(&dir).iter().any(|(pid, _)| *pid == me));
+        let other = dir.with_extension("other");
+        assert!(!holders_of(&other).iter().any(|(pid, _)| *pid == me));
+        let msg = busy_error(dir.to_str().unwrap()).to_string();
+        assert!(msg.contains(&format!("(pid {me})")), "{msg}");
+        fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn parses_lsblk() {

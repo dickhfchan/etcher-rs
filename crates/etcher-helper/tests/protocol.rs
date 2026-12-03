@@ -35,9 +35,9 @@ impl Helper {
             token: token.map(str::to_string),
             ..Default::default()
         };
-        let spawned = etcher_client::spawn(Path::new(HELPER), &opts).unwrap();
+        let mut spawned = etcher_client::spawn(Path::new(HELPER), &opts).unwrap();
         Helper {
-            child: spawned.child.unwrap(),
+            child: spawned.child.take().unwrap(),
             port,
         }
     }

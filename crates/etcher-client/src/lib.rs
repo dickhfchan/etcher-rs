@@ -104,6 +104,19 @@ pub struct Spawned {
     pub child: Option<Child>,
 }
 
+/// The helper exits by itself after one job; wait for it (on a background
+/// thread, so dropping never blocks) so it doesn't linger as a zombie.
+/// Take `child` out first to manage the process yourself.
+impl Drop for Spawned {
+    fn drop(&mut self) {
+        if let Some(mut child) = self.child.take() {
+            thread::spawn(move || {
+                let _ = child.wait();
+            });
+        }
+    }
+}
+
 /// Start the helper executable.
 pub fn spawn(exe: &Path, opts: &SpawnOptions) -> Result<Spawned> {
     if opts.privileged {

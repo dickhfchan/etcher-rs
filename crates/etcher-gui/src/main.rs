@@ -342,9 +342,11 @@ fn run_flash(
                 let _ = app.emit("flash-state", msg.payload);
             }
             "fail" => {
+                eprintln!("helper fail: {}", msg.payload);
                 let _ = app.emit("flash-fail", msg.payload);
             }
             "done" => {
+                eprintln!("helper done: {}", msg.payload["results"]);
                 let _ = app.emit("flash-done", msg.payload["results"].clone());
                 return Ok(());
             }
